@@ -113,6 +113,7 @@ function authView(register = false): void {
           ${register ? '<label>Full name<input name="name" autocomplete="name" required minlength="2" maxlength="100"></label>' : ''}
           <label>Email address<input type="email" name="email" autocomplete="email" required></label>
           <label>Password<input type="password" name="password" autocomplete="${register ? 'new-password' : 'current-password'}" minlength="8" required></label>
+          ${register ? '' : '<a class="auth-forgot" href="/forgot-password">Forgot password?</a>'}
           ${register ? '<p class="muted small">New accounts start with employee access. Your manager can assign your department.</p>' : ''}
           <button class="button primary wide" type="submit">${register ? 'Create account' : 'Sign in'} <span>→</span></button>
           <p class="form-error" id="form-error" role="alert"></p>

@@ -85,6 +85,7 @@
 .profile-panel .form-stack input{height:46px;padding:11px 13px;font-size:13px}
 .profile-panel .form-stack>p.muted{font-size:12px;line-height:1.5}
 .profile-panel .form-stack .button{min-height:44px;font-size:13px}
+.auth-forgot{align-self:flex-end;margin-top:-10px;color:var(--teal);font-size:12px;font-weight:700;text-decoration:underline;text-underline-offset:3px}
 
 @media(max-width:760px){
   .sidebar{display:flex;flex-direction:row}
