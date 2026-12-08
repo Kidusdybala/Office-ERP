@@ -102,23 +102,29 @@ function badge(value: string): string {
   return `<span class="badge ${escapeHtml(value)}">${escapeHtml(label)}</span>`;
 }
 
-function authView(register = false): void {
+function authView(register = false, recovery: 'request' | 'set' | null = null, reset: { token: string; email: string } = { token: '', email: '' }): void {
   clearInterval(refreshTimer);
+  const heading = recovery === 'request' ? 'Reset your password' : recovery === 'set' ? 'Choose a new password' : register ? 'Create your account' : 'Welcome back';
+  const intro = recovery === 'request' ? 'Enter your account email and we’ll send a reset link.' : recovery === 'set' ? 'Choose a new password for your account.' : register ? 'Join your team to plan work and record progress.' : 'Sign in to manage your workday.';
+  const fields = recovery === 'request'
+    ? '<label>Email address<input type="email" name="email" autocomplete="email" required></label>'
+    : recovery === 'set'
+      ? `<input type="hidden" name="token" value="${escapeHtml(reset.token)}"><input type="hidden" name="email" value="${escapeHtml(reset.email)}"><label>New password<input type="password" name="password" autocomplete="new-password" minlength="8" required></label><label>Confirm new password<input type="password" name="password_confirmation" autocomplete="new-password" minlength="8" required></label>`
+      : `${register ? '<label>Full name<input name="name" autocomplete="name" required minlength="2" maxlength="100"></label>' : ''}<label>Email address<input type="email" name="email" autocomplete="email" required></label><label>Password<input type="password" name="password" autocomplete="${register ? 'new-password' : 'current-password'}" minlength="8" required></label>${register ? '' : '<a class="auth-forgot" href="/forgot-password">Forgot password?</a>'}${register ? '<p class="muted small">New accounts start with employee access. Your manager can assign your department.</p>' : ''}`;
+  const submitLabel = recovery === 'request' ? 'Send reset link' : recovery === 'set' ? 'Save new password' : register ? 'Create account' : 'Sign in';
+  const endpoint = recovery === 'request' ? '/api/auth/forgot-password' : recovery === 'set' ? '/api/auth/reset-password' : register ? '/api/auth/register' : '/api/auth/login';
+  const initialMessage = recovery === 'set' && (!reset.token || !reset.email) ? 'This reset link is invalid or incomplete. Request another reset link.' : '';
   app.innerHTML = `
     <main class="auth-shell">
       <section class="auth-card">
         <div class="brand-lockup"><img src="/images/logo-circle.png" alt="IRack IT Solution"><div><b>IRack IT Solution</b><small>WORKFORCE ERP</small></div></div>
-        <div class="auth-intro"><span class="eyebrow">TEAM WORKSPACE</span><h1>${register ? 'Create your account' : 'Welcome back'}</h1><p>${register ? 'Join your team to plan work and record progress.' : 'Sign in to manage your workday.'}</p></div>
+        <div class="auth-intro"><span class="eyebrow">TEAM WORKSPACE</span><h1>${heading}</h1><p>${intro}</p></div>
         <form id="auth-form" class="form-stack">
-          ${register ? '<label>Full name<input name="name" autocomplete="name" required minlength="2" maxlength="100"></label>' : ''}
-          <label>Email address<input type="email" name="email" autocomplete="email" required></label>
-          <label>Password<input type="password" name="password" autocomplete="${register ? 'new-password' : 'current-password'}" minlength="8" required></label>
-          ${register ? '' : '<a class="auth-forgot" href="/forgot-password">Forgot password?</a>'}
-          ${register ? '<p class="muted small">New accounts start with employee access. Your manager can assign your department.</p>' : ''}
-          <button class="button primary wide" type="submit">${register ? 'Create account' : 'Sign in'} <span>→</span></button>
-          <p class="form-error" id="form-error" role="alert"></p>
+          ${fields}
+          <button class="button primary wide" type="submit" ${initialMessage ? 'disabled' : ''}>${submitLabel} <span>→</span></button>
+          <p class="form-error" id="form-error" role="alert">${initialMessage}</p>
         </form>
-        <p class="auth-switch">${register ? 'Already have an account?' : 'New to the workspace?'} <a href="#${register ? 'login' : 'register'}">${register ? 'Sign in' : 'Create an account'}</a></p>
+        ${recovery ? '<p class="auth-switch"><a href="/#login">Back to sign in</a></p>' : `<p class="auth-switch">${register ? 'Already have an account?' : 'New to the workspace?'} <a href="#${register ? 'login' : 'register'}">${register ? 'Sign in' : 'Create an account'}</a></p>`}
         <p class="auth-foot">Secure attendance and daily workflow in one place.</p>
       </section>
       <aside class="auth-aside"><div class="aside-orb"></div><div class="aside-copy"><span class="eyebrow">IRACK WORKFORCE</span><h2>Good work starts with a clear plan.</h2><p>Set your priorities, keep your team in sync, and make progress visible.</p><div class="aside-points"><span>01 <b>Plan the day</b></span><span>02 <b>Track attendance</b></span><span>03 <b>Share progress</b></span></div></div></aside>
@@ -126,14 +132,24 @@ function authView(register = false): void {
   document.querySelector<HTMLFormElement>('#auth-form')!.addEventListener('submit', async (event) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget as HTMLFormElement);
-    const endpoint = register ? '/api/auth/register' : '/api/auth/login';
     const error = document.querySelector<HTMLElement>('#form-error')!;
     const button = (event.currentTarget as HTMLFormElement).querySelector<HTMLButtonElement>('button')!;
     button.disabled = true;
     error.textContent = '';
+    error.className = 'form-error';
     try {
-      const result = await api<{ user: User }>(endpoint, { method: 'POST', body: JSON.stringify(Object.fromEntries(form)) });
-      user = result.user;
+      const result = await api<{ user?: User; message?: string }>(endpoint, { method: 'POST', body: JSON.stringify(Object.fromEntries(form)) });
+      if (recovery === 'request') {
+        error.className = 'form-success';
+        error.textContent = result.message ?? 'If an account exists for that email, a password reset link will be sent shortly.';
+        button.disabled = false;
+        return;
+      }
+      if (recovery === 'set') {
+        location.href = '/#login';
+        return;
+      }
+      user = result.user!;
       location.hash = '#dashboard';
       await render();
     } catch (reason) {
@@ -290,6 +306,12 @@ function message(error: unknown): string { return error instanceof Error ? error
 function showError(error: unknown): void { toast(message(error), 'error'); }
 
 async function render(): Promise<void> {
+  const currentUrl = new URL(location.href);
+  if (currentUrl.pathname === '/forgot-password') { authView(false, 'request'); return; }
+  if (currentUrl.pathname === '/reset-password') {
+    authView(false, 'set', { token: currentUrl.searchParams.get('token') ?? '', email: currentUrl.searchParams.get('email') ?? '' });
+    return;
+  }
   const hash = location.hash.replace(/^#/, '') || 'dashboard';
   page = hash.split('?')[0] || 'dashboard';
   if (page === 'login' || page === 'register') { authView(page === 'register'); return; }

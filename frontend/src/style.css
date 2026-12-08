@@ -164,6 +164,7 @@ html,body,#app{width:100%;max-width:100%;overflow-x:clip}
 .logout-dialog .dialog-form{gap:14px}
 .logout-dialog .dialog-form h2{font-size:21px}
 .logout-dialog .dialog-actions{justify-content:flex-end}
+.auth-card .form-success{color:#17826d;font-size:11px;line-height:1.5;margin:0}
 @media(max-width:480px){
   .account-menu{top:calc(100% + 5px)}
   .logout-dialog .dialog-actions{flex-direction:row-reverse}

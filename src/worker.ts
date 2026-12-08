@@ -1,4 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
+import { sendPasswordResetEmail } from './smtp';
 
 interface Env {
   DB: D1Database;
@@ -10,6 +11,12 @@ interface Env {
   HIKVISION_ALLOWED_IP?: string;
   HIKVISION_DEVICE_ID?: string;
   HIKVISION_DEVICE_MAC?: string;
+  SMTP_HOST?: string;
+  SMTP_PORT?: string;
+  SMTP_USERNAME?: string;
+  SMTP_PASSWORD?: string;
+  SMTP_FROM_ADDRESS?: string;
+  SMTP_FROM_NAME?: string;
 }
 
 type User = {
@@ -177,6 +184,10 @@ function userJson(user: User) {
     id: user.id, employee_id: user.employee_id, name: user.name, email: user.email,
     role: user.role, department: user.department_name ?? null, department_id: user.department_id,
   };
+}
+
+function emailConfigured(env: Env): boolean {
+  return !!(env.SMTP_HOST && env.SMTP_USERNAME && env.SMTP_PASSWORD && env.SMTP_FROM_ADDRESS);
 }
 
 function visibleTeam(user: User): string {
@@ -432,6 +443,82 @@ async function api(request: Request, env: Env): Promise<Response> {
   if (mutation && !sameOrigin(request, env)) return fail('Cross-origin request blocked.', 403);
   if (pathname === '/api/health' && method === 'GET') return json({ status: 'ok', timezone: TZ, runtime: 'cloudflare-workers' });
   if (pathname === '/hikvision/events' && method === 'POST') return hikvision(request, env);
+
+  if (pathname === '/api/auth/forgot-password' && method === 'POST') {
+    let input: Record<string, unknown>;
+    try { input = await bodyJson(request); } catch (error) { return fail(error instanceof Error ? error.message : 'Invalid request.'); }
+    const email = String(input.email ?? '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) return fail('Enter a valid email address.');
+    if (!emailConfigured(env)) return fail('Password reset email is not configured yet. Contact your workspace administrator.', 503);
+
+    const emailHash = await digest(`password-reset:${email}`);
+    const allowed = await env.DB.prepare(`
+      INSERT INTO password_reset_requests (email_hash, last_requested_at) VALUES (?, CURRENT_TIMESTAMP)
+      ON CONFLICT(email_hash) DO UPDATE SET last_requested_at = CURRENT_TIMESTAMP
+      WHERE password_reset_requests.last_requested_at <= datetime('now', '-1 minute')
+    `).bind(emailHash).run();
+    if (!allowed.meta.changes) return json({ message: 'If an account exists for that email, a password reset link will be sent shortly.' });
+
+    const account = await env.DB.prepare('SELECT id FROM users WHERE email = ? COLLATE NOCASE').bind(email)
+      .first<{ id: number }>();
+    if (!account) return json({ message: 'If an account exists for that email, a password reset link will be sent shortly.' });
+
+    const rawToken = randomToken();
+    const tokenHash = await digest(rawToken);
+    const expiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
+    await env.DB.prepare('DELETE FROM password_reset_tokens WHERE user_id = ?').bind(account.id).run();
+    await env.DB.prepare('DELETE FROM password_reset_tokens WHERE expires_at <= ?').bind(new Date().toISOString()).run();
+    await env.DB.prepare('INSERT INTO password_reset_tokens (token_hash, user_id, expires_at) VALUES (?, ?, ?)')
+      .bind(tokenHash, account.id, expiresAt).run();
+
+    const origin = env.APP_ORIGIN ?? new URL(request.url).origin;
+    const resetUrl = new URL('/reset-password', origin);
+    resetUrl.searchParams.set('token', rawToken);
+    resetUrl.searchParams.set('email', email);
+    try {
+      await sendPasswordResetEmail({
+        host: env.SMTP_HOST!, port: Number(env.SMTP_PORT ?? '587'), username: env.SMTP_USERNAME!,
+        password: env.SMTP_PASSWORD!, fromAddress: env.SMTP_FROM_ADDRESS!, fromName: env.SMTP_FROM_NAME ?? 'IRack Workforce',
+        ehloDomain: new URL(origin).hostname,
+      }, email, resetUrl.toString());
+    } catch {
+      await env.DB.prepare('DELETE FROM password_reset_tokens WHERE token_hash = ?').bind(tokenHash).run();
+      console.error('Password reset email delivery failed.');
+      return json({ message: 'If an account exists for that email, a password reset link will be sent shortly.' });
+    }
+    return json({ message: 'If an account exists for that email, a password reset link will be sent shortly.' });
+  }
+
+  if (pathname === '/api/auth/reset-password' && method === 'POST') {
+    let input: Record<string, unknown>;
+    try { input = await bodyJson(request); } catch (error) { return fail(error instanceof Error ? error.message : 'Invalid request.'); }
+    const token = String(input.token ?? '');
+    const email = String(input.email ?? '').trim().toLowerCase();
+    const password = String(input.password ?? '');
+    const confirmation = String(input.password_confirmation ?? '');
+    if (token.length < 32 || token.length > 200 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return fail('This reset link is invalid or expired.', 422);
+    if (password.length < 8 || password.length > 200 || password !== confirmation) return fail('Enter a password of at least 8 characters and confirm it correctly.');
+
+    const tokenHash = await digest(token);
+    const reset = await env.DB.prepare(`
+      SELECT t.user_id FROM password_reset_tokens t
+      JOIN users u ON u.id = t.user_id
+      WHERE t.token_hash = ? AND t.expires_at > ? AND u.email = ? COLLATE NOCASE
+    `).bind(tokenHash, new Date().toISOString(), email).first<{ user_id: number }>();
+    if (!reset) return fail('This reset link is invalid or expired.', 422);
+
+    const passwordHash = await hashPassword(password);
+    const updated = await env.DB.prepare(`
+      UPDATE users SET password_hash = ?, updated_at = CURRENT_TIMESTAMP
+      WHERE id = ? AND EXISTS (
+        SELECT 1 FROM password_reset_tokens WHERE token_hash = ? AND expires_at > ?
+      )
+    `).bind(passwordHash, reset.user_id, tokenHash, new Date().toISOString()).run();
+    if (!updated.meta.changes) return fail('This reset link is invalid or expired.', 422);
+    await env.DB.prepare('DELETE FROM password_reset_tokens WHERE user_id = ?').bind(reset.user_id).run();
+    await env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(reset.user_id).run();
+    return json({ message: 'Your password has been reset. Sign in with your new password.' });
+  }
 
   if ((pathname === '/api/auth/login' || pathname === '/api/auth/register') && method === 'POST') {
     let input: Record<string, unknown>;

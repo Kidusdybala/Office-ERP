@@ -24,7 +24,9 @@ The local D1 database is created under Wrangler's local state directory. It is s
 3. Copy the database ID returned by Wrangler into `wrangler.jsonc`, replacing `REPLACE_WITH_D1_DATABASE_ID`.
 4. Apply the schema: `npx wrangler d1 migrations apply irack-workforce-erp --remote`.
 5. Set the Hikvision webhook secret if the integration is used: `npx wrangler secret put HIKVISION_WEBHOOK_TOKEN`.
-6. Build and deploy: `npm run build` followed by `npm run cf:deploy`.
+6. Set `SMTP_USERNAME` and `SMTP_FROM_ADDRESS` to the full Gmail address, and store a newly generated Google App Password as the `SMTP_PASSWORD` Wrangler secret. The Worker uses `smtp.gmail.com` on port 587 with STARTTLS by default; port 465 with implicit TLS is also supported. Never commit the app password.
+7. Apply new D1 schema changes before deployment: `npx wrangler d1 migrations apply irack-workforce-erp --remote`.
+8. Build and deploy: `npm run build` followed by `npm run cf:deploy`.
 
 Cloudflare serves the app and API from one Worker. The SPA assets and API routes are deployed together. Use the Worker's `*.workers.dev` URL for an initial smoke check, then attach a custom domain from the Cloudflare dashboard.
 
@@ -50,3 +52,5 @@ The old local SQLite database is not part of this deployment and is ignored by G
 ## Vercel frontend
 
 The Vercel project can host the static Vite frontend while `vercel.json` proxies `/api/*` requests to the Cloudflare Worker. Keep `APP_ORIGIN` in `wrangler.jsonc` aligned with the production Vercel origin so same-origin checks and session cookies work through the rewrite. The Cloudflare Worker remains the API and D1 runtime.
+
+The Vercel frontend also rewrites `/forgot-password` and `/reset-password` to the SPA entry point. Password reset links are short-lived, single-use links sent through Gmail SMTP; after a successful reset, all sessions for that account are revoked.

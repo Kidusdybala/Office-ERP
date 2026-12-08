@@ -8,6 +8,14 @@
     {
       "source": "/hikvision/events",
       "destination": "https://office-erp.buddykk07.workers.dev/hikvision/events"
+    },
+    {
+      "source": "/forgot-password",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/reset-password",
+      "destination": "/index.html"
     }
   ]
 }

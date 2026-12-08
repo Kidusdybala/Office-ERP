@@ -4,6 +4,16 @@
   "main": "src/worker.ts",
   "compatibility_date": "2026-11-11",
   "observability": { "enabled": true },
+  "vars": {
+    "APP_TIMEZONE": "Africa/Nairobi",
+    "APP_ORIGIN": "https://office-erp-sage.vercel.app",
+    "SMTP_HOST": "smtp.gmail.com",
+    "SMTP_PORT": "587",
+    "SMTP_FROM_NAME": "IRack Workforce",
+    "HIKVISION_ALLOWED_IP": "196.189.152.191",
+    "HIKVISION_DEVICE_ID": "FX1550626",
+    "HIKVISION_DEVICE_MAC": "a4:d5:c2:45:e4:79"
+  },
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
@@ -26,11 +36,4 @@
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["LiveUpdates"] }
   ],
-  "vars": {
-    "APP_TIMEZONE": "Africa/Nairobi",
-    "APP_ORIGIN": "https://office-erp-sage.vercel.app",
-    "HIKVISION_ALLOWED_IP": "196.189.152.191",
-    "HIKVISION_DEVICE_ID": "FX1550626",
-    "HIKVISION_DEVICE_MAC": "a4:d5:c2:45:e4:79"
-  }
 }

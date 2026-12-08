@@ -1,2 +1,5 @@
 # Copy to .dev.vars for local Worker development. Never commit actual tokens.
 HIKVISION_WEBHOOK_TOKEN=replace-with-a-long-random-token
+SMTP_USERNAME=your-full-gmail-address
+SMTP_PASSWORD=replace-with-a-new-google-app-password
+SMTP_FROM_ADDRESS=your-full-gmail-address
